@@ -6766,13 +6766,26 @@ describe("LilbeePlugin", () => {
             expect((plugin.statusBarEl as any)?.textContent).toBe(before);
         });
 
-        it("shows the upgrade state, not an error, on 'upgrading'", async () => {
+        it("shows the upgrade progress, not an error, on 'upgrading' with a running upgrade", async () => {
+            const plugin = await createPlugin({ serverMode: "external" });
+            await plugin.onload();
+            (plugin as any).serverEverReady = true;
+            (plugin as any).handleRequestOutcome("upgrading", {
+                phase: "table",
+                tables_done: 1,
+                tables_total: 4,
+                elapsed_s: 2,
+            });
+            expect((plugin.statusBarEl as any)?.textContent).toContain(MESSAGES.STATUS_UPGRADING_PROGRESS(1, 4));
+            expect((plugin.statusBarEl as any)?.textContent).not.toContain("error");
+        });
+
+        it("shows the opening text on 'upgrading' with no upgrade body", async () => {
             const plugin = await createPlugin({ serverMode: "external" });
             await plugin.onload();
             (plugin as any).serverEverReady = true;
             (plugin as any).handleRequestOutcome("upgrading");
-            expect((plugin.statusBarEl as any)?.textContent).toContain(MESSAGES.STATUS_UPGRADING);
-            expect((plugin.statusBarEl as any)?.textContent).not.toContain("error");
+            expect((plugin.statusBarEl as any)?.textContent).toContain(MESSAGES.STATUS_OPENING_LIBRARY);
         });
 
         it("keeps the upgrade pill when a later response reports ok during the upgrade", async () => {
@@ -11425,11 +11438,11 @@ describe("LilbeePlugin", () => {
             const plugin = await createPlugin({ serverMode: "external", serverUrl: "http://127.0.0.1:7433" });
             await plugin.onload();
             let tokenProvider: (() => string | null) | undefined;
-            let outcomeCallback: ((outcome: string) => void) | undefined;
+            let outcomeCallback: ((outcome: string, upgrade: unknown) => void) | undefined;
             plugin.api.setTokenProvider = vi.fn((cb: () => string | null) => {
                 tokenProvider = cb;
             });
-            plugin.api.setOutcomeCallback = vi.fn((cb: (outcome: string) => void) => {
+            plugin.api.setOutcomeCallback = vi.fn((cb: (outcome: string, upgrade: unknown) => void) => {
                 outcomeCallback = cb;
             });
             const tokenSpy = vi.spyOn(plugin as any, "readCurrentToken").mockReturnValue("tok-123");
@@ -11439,8 +11452,9 @@ describe("LilbeePlugin", () => {
 
             expect(tokenProvider!()).toBe("tok-123");
             expect(tokenSpy).toHaveBeenCalled();
-            outcomeCallback!("ok");
-            expect(outcomeSpy).toHaveBeenCalledWith("ok");
+            const upgrade = { phase: "table", tables_done: 1, tables_total: 3, elapsed_s: 1 };
+            outcomeCallback!("upgrading", upgrade);
+            expect(outcomeSpy).toHaveBeenCalledWith("upgrading", upgrade);
         });
 
         it("server-ready state reconfigures the API at the manager URL when a server manager is present", async () => {
@@ -12408,5 +12422,216 @@ describe("analyze commands and tip", () => {
         await plugin.addExternalFiles(["/home/user/a.md"]);
 
         expect(analyzeFlows.maybeShowAnalyzeTip).toHaveBeenCalledWith(plugin);
+    });
+});
+
+describe("the upgrade pill follows the library, not only the health probe", () => {
+    const BASE_URL = "http://127.0.0.1:7433";
+    const TABLE = (v: object = {}) => ({ phase: "table", tables_done: 2, tables_total: 5, elapsed_s: 4, ...v });
+    const originalFetch = (globalThis as any).window?.fetch;
+
+    function res(status: number, body: unknown): Response {
+        const text = JSON.stringify(body);
+        return {
+            ok: status >= 200 && status < 300,
+            status,
+            headers: { get: (n: string) => (n === "Retry-After" ? "10" : null) },
+            text: () => Promise.resolve(text),
+            json: () => Promise.resolve(body),
+            body: null,
+        } as unknown as Response;
+    }
+
+    /** The server as the pinned lilbee serves it: one upgrade state, three kinds of route. */
+    function serverWith(state: { upgrade: unknown; upgradeBodyOnLibrary: boolean }) {
+        return vi.fn(async (url: string) => {
+            const path = new URL(url).pathname;
+            if (path === "/api/health") {
+                return res(200, { status: "ok", version: "0.6.90b449", upgrade: state.upgrade });
+            }
+            if (path.startsWith("/api/engines")) return res(200, {});
+            if (state.upgradeBodyOnLibrary) {
+                return res(503, {
+                    status_code: 503,
+                    detail: "lilbee is upgrading the library.",
+                    upgrade: state.upgrade,
+                });
+            }
+            return res(200, []);
+        });
+    }
+
+    function serve(f: unknown) {
+        (globalThis as any).window = (globalThis as any).window ?? globalThis;
+        (globalThis as any).window.fetch = f;
+    }
+
+    async function wired(chat?: "loading") {
+        const plugin = await createPlugin({ serverMode: "external" });
+        await plugin.onload();
+        (plugin as any).serverEverReady = true;
+        const { LilbeeClient: Real } = await vi.importActual<typeof import("../src/api")>("../src/api");
+        const client = new Real(BASE_URL, "t");
+        client.setOutcomeCallback((o, upgrade) => (plugin as any).handleRequestOutcome(o, upgrade));
+        (plugin as any).api = client;
+        if (chat === "loading") (plugin as any).chatStatus = CHAT_STATUS.LOADING;
+        return { plugin, client };
+    }
+
+    const pill = (p: unknown): string => (p as any).statusBarEl.textContent;
+
+    beforeEach(() => {
+        Plugin.clearIntervals();
+    });
+
+    afterEach(() => {
+        (globalThis as any).window.fetch = originalFetch;
+    });
+
+    it("C1 health reports an upgrade: the pill shows progress", async () => {
+        const { plugin } = await wired();
+        serve(serverWith({ upgrade: TABLE(), upgradeBodyOnLibrary: false }));
+        await (plugin as any).probeServerHealth();
+        expect(pill(plugin)).toContain(MESSAGES.STATUS_UPGRADING_PROGRESS(2, 5));
+    });
+
+    it("C2 the probe's own 200 during the upgrade leaves the pill", async () => {
+        const { plugin, client } = await wired();
+        serve(serverWith({ upgrade: TABLE(), upgradeBodyOnLibrary: false }));
+        await (plugin as any).probeServerHealth();
+        await client.health();
+        expect(pill(plugin)).toContain(MESSAGES.STATUS_UPGRADING_PROGRESS(2, 5));
+    });
+
+    it("R1 a library route 200 after the upgrade ended clears the pill with no probe", async () => {
+        const { plugin, client } = await wired();
+        const state = { upgrade: TABLE() as unknown, upgradeBodyOnLibrary: false };
+        serve(serverWith(state));
+        await (plugin as any).probeServerHealth();
+        state.upgrade = null;
+        await client.search("x");
+        expect(pill(plugin)).toContain("ready");
+        expect((plugin as any).libraryUpgrade).toBeNull();
+    });
+
+    it("R1b a library route 200 clears the pill while a chat in flight makes the probe skip", async () => {
+        const { plugin, client } = await wired();
+        const state = { upgrade: TABLE() as unknown, upgradeBodyOnLibrary: false };
+        serve(serverWith(state));
+        await (plugin as any).probeServerHealth();
+        state.upgrade = null;
+        (plugin as any).chatInFlight = 1;
+        await (plugin as any).probeServerHealth();
+        expect(pill(plugin)).toContain(MESSAGES.STATUS_UPGRADING_PROGRESS(2, 5));
+        await client.search("x");
+        expect(pill(plugin)).toContain("ready");
+    });
+
+    it("R2 a 200 from a route that never opens the library leaves the pill", async () => {
+        const { plugin, client } = await wired();
+        serve(serverWith({ upgrade: TABLE(), upgradeBodyOnLibrary: false }));
+        await (plugin as any).probeServerHealth();
+        await client.fetchWithRetry(`${BASE_URL}/api/engines/roles`);
+        expect(pill(plugin)).toContain(MESSAGES.STATUS_UPGRADING_PROGRESS(2, 5));
+    });
+
+    it("R3 a 500 after an upgrade paints error and keeps the state until a probe ends the upgrade", async () => {
+        const { plugin, client } = await wired();
+        serve(serverWith({ upgrade: TABLE(), upgradeBodyOnLibrary: false }));
+        await (plugin as any).probeServerHealth();
+        serve(vi.fn(async () => res(500, { detail: "boom" })));
+        await client.search("x").catch(() => undefined);
+        expect(pill(plugin)).toContain("error");
+        expect((plugin as any).libraryUpgrade).not.toBeNull();
+        serve(serverWith({ upgrade: null, upgradeBodyOnLibrary: false }));
+        await (plugin as any).probeServerHealth();
+        expect(pill(plugin)).toContain("ready");
+    });
+
+    it("R4 the probe ends the upgrade", async () => {
+        const { plugin } = await wired();
+        const state = { upgrade: TABLE() as unknown, upgradeBodyOnLibrary: false };
+        serve(serverWith(state));
+        await (plugin as any).probeServerHealth();
+        state.upgrade = null;
+        await (plugin as any).probeServerHealth();
+        expect(pill(plugin)).toContain("ready");
+    });
+
+    it("R5 chat warming owns the pill: a library 200 does not repaint ready", async () => {
+        const { plugin, client } = await wired("loading");
+        serve(serverWith({ upgrade: null, upgradeBodyOnLibrary: false }));
+        (plugin as any).libraryUpgrade = TABLE();
+        (plugin as any).updateStatusBar(MESSAGES.STATUS_WARMING, "primary");
+        await client.search("x");
+        expect(pill(plugin)).toContain("warming");
+        expect((plugin as any).libraryUpgrade).toBeNull();
+    });
+
+    it("R6 queued work owns the pill: a library 200 does not repaint ready", async () => {
+        const { plugin, client } = await wired();
+        serve(serverWith({ upgrade: null, upgradeBodyOnLibrary: false }));
+        (plugin as any).libraryUpgrade = TABLE();
+        (plugin as any).updateStatusBar("lilbee: syncing 3/9", "primary");
+        Object.defineProperty((plugin as any).taskQueue, "activeAll", { get: () => [{}], configurable: true });
+        await client.search("x");
+        expect(pill(plugin)).toContain("syncing");
+    });
+
+    it("P1 a 503 body with progress shows N of M with no probe", async () => {
+        const { plugin, client } = await wired();
+        serve(serverWith({ upgrade: TABLE({ tables_done: 3, tables_total: 7 }), upgradeBodyOnLibrary: true }));
+        await client.search("x").catch(() => undefined);
+        expect(pill(plugin)).toContain(MESSAGES.STATUS_UPGRADING_PROGRESS(3, 7));
+    });
+
+    it("P2 a later 503 body moves the progress forward", async () => {
+        const { plugin, client } = await wired();
+        const state = { upgrade: TABLE({ tables_done: 1, tables_total: 7 }) as unknown, upgradeBodyOnLibrary: true };
+        serve(serverWith(state));
+        await client.search("x").catch(() => undefined);
+        state.upgrade = TABLE({ tables_done: 4, tables_total: 7 });
+        await client.search("x").catch(() => undefined);
+        expect(pill(plugin)).toContain(MESSAGES.STATUS_UPGRADING_PROGRESS(4, 7));
+    });
+
+    it("P3 a 503 body, then a library 200: the pill clears with no probe", async () => {
+        const { plugin, client } = await wired();
+        const state = { upgrade: TABLE() as unknown, upgradeBodyOnLibrary: true };
+        serve(serverWith(state));
+        await client.search("x").catch(() => undefined);
+        expect((plugin as any).libraryUpgrade).not.toBeNull();
+        state.upgradeBodyOnLibrary = false;
+        state.upgrade = null;
+        await client.search("x");
+        expect(pill(plugin)).toContain("ready");
+    });
+
+    it("P4 a 503 body with upgrade null reads as opening the library", async () => {
+        const { plugin, client } = await wired();
+        serve(serverWith({ upgrade: null, upgradeBodyOnLibrary: true }));
+        await client.search("x").catch(() => undefined);
+        expect(pill(plugin)).toContain(MESSAGES.STATUS_OPENING_LIBRARY);
+        expect((plugin as any).libraryUpgrade).toBeNull();
+    });
+
+    it("P5 a 503 body in phase waiting shows the plain text, never 0 of 0", async () => {
+        const { plugin, client } = await wired();
+        const waiting = { phase: "waiting", tables_done: 0, tables_total: 0, elapsed_s: 1 };
+        serve(serverWith({ upgrade: waiting, upgradeBodyOnLibrary: true }));
+        await client.search("x").catch(() => undefined);
+        expect(pill(plugin)).toContain(MESSAGES.STATUS_UPGRADING);
+        expect(pill(plugin)).not.toContain("0 of 0");
+        expect((plugin as any).libraryUpgrade).toEqual(waiting);
+    });
+
+    it("P6 a 503 body in phase failed paints no progress and sets no state", async () => {
+        const { plugin, client } = await wired();
+        const failed = { phase: "failed", tables_done: 2, tables_total: 5, elapsed_s: 9 };
+        serve(serverWith({ upgrade: failed, upgradeBodyOnLibrary: true }));
+        await client.search("x").catch(() => undefined);
+        expect(pill(plugin)).toContain(MESSAGES.STATUS_UPGRADING);
+        expect(pill(plugin)).not.toContain("2 of 5");
+        expect((plugin as any).libraryUpgrade).toBeNull();
     });
 });
