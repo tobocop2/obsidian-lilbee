@@ -33,6 +33,7 @@ import type {
     MemoryExtractedData,
     Message,
     SearchChunkType,
+    SearchDegradedWarning,
     SessionDetail,
     SessionExport,
     SessionMessageItem,
@@ -249,6 +250,29 @@ export function extractBanner(data: unknown): string | null {
     if (data === null || typeof data !== "object") return null;
     const banner = (data as Record<string, unknown>).banner;
     return typeof banner === "string" && banner.length > 0 ? banner : null;
+}
+
+/** The usable warnings of a `search_degraded` frame: entries with a non-blank message, one per non-empty code. */
+export function extractDegradedWarnings(data: unknown): SearchDegradedWarning[] {
+    if (data === null || typeof data !== "object") return [];
+    const raw = (data as Record<string, unknown>).warnings;
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set<string>();
+    const found: SearchDegradedWarning[] = [];
+    for (const entry of raw as unknown[]) {
+        if (entry === null || typeof entry !== "object") continue;
+        const fields = entry as Record<string, unknown>;
+        const message = typeof fields.message === "string" ? fields.message.trim() : "";
+        if (message.length === 0) continue;
+        const code = typeof fields.code === "string" ? fields.code : "";
+        if (code.length > 0) {
+            if (seen.has(code)) continue;
+            seen.add(code);
+        }
+        const remedy = typeof fields.remedy === "string" ? fields.remedy.trim() : "";
+        found.push({ code, message, remedy: remedy.length > 0 ? remedy : null });
+    }
+    return found;
 }
 
 /** Strip the markdown markers that would otherwise show as raw syntax while text
@@ -1518,6 +1542,10 @@ export class ChatView extends ItemView {
                 }
                 break;
             }
+            case SSE_EVENT.SEARCH_DEGRADED: {
+                void this.renderFollowing(() => this.renderDegradedBanner(event.data, assistantBubble));
+                break;
+            }
             case SSE_EVENT.COMPACTING: {
                 const progress = event.data as CompactingEventData;
                 // Inserting above the anchor grows the transcript; renderFollowing keeps the pin.
@@ -1877,6 +1905,17 @@ export class ChatView extends ItemView {
     private renderSources(container: HTMLElement, sources: Source[]): void {
         const chipsEl = this.createSourcesBlock(container);
         renderAggregatedSourceChips(chipsEl, sources, this.app, this.plugin.api);
+    }
+
+    private renderDegradedBanner(data: unknown, assistantBubble: HTMLElement): void {
+        const warnings = extractDegradedWarnings(data);
+        if (warnings.length === 0 || !this.messagesEl) return;
+        const bannerEl = this.messagesEl.createDiv({ cls: "lilbee-chat-banner" });
+        for (const warning of warnings) {
+            const text = warning.remedy === null ? warning.message : `${warning.message} ${warning.remedy}`;
+            bannerEl.createDiv({ text });
+        }
+        this.messagesEl.insertBefore(bannerEl, assistantBubble);
     }
 
     private renderBannerIfPresent(data: unknown, assistantBubble: HTMLElement): void {

@@ -560,6 +560,18 @@ export interface CompactingEventData {
     batches?: number;
 }
 
+/** One search step that ran in a weaker mode; `remedy` is null when the server has no advice. */
+export interface SearchDegradedWarning {
+    code: string;
+    message: string;
+    remedy: string | null;
+}
+
+/** Data of a `search_degraded` SSE event: the warnings for one chat turn, in server order. */
+export interface SearchDegradedEventData {
+    warnings: SearchDegradedWarning[];
+}
+
 /** Data of a `compaction` SSE event: what a chat turn folded away before answering. */
 export interface CompactionEventData {
     summary: string;
@@ -1015,6 +1027,7 @@ export const SSE_EVENT = {
     COMPACTION: "compaction",
     WARMING: "warming",
     WARM: "warm",
+    SEARCH_DEGRADED: "search_degraded",
     PROGRESS: "progress",
     MESSAGE: "message",
     FILE_START: "file_start",
