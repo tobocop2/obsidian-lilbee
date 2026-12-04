@@ -105,13 +105,7 @@ export const CLAIM_TYPE = {
 
 /** How a `fetchResult` request concluded, reported to the status bar. */
 export type RequestOutcome =
-    | "ok"
-    | "library_ok"
-    | "auth_error"
-    | "server_error"
-    | "unreachable"
-    | "starting"
-    | "upgrading";
+    "ok" | "library_ok" | "auth_error" | "server_error" | "unreachable" | "starting" | "upgrading";
 
 export const REQUEST_OUTCOME = {
     OK: "ok",

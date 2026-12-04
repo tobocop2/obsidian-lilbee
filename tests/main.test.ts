@@ -12451,7 +12451,11 @@ describe("the upgrade pill follows the library, not only the health probe", () =
             }
             if (path.startsWith("/api/engines")) return res(200, {});
             if (state.upgradeBodyOnLibrary) {
-                return res(503, { status_code: 503, detail: "lilbee is upgrading the library.", upgrade: state.upgrade });
+                return res(503, {
+                    status_code: 503,
+                    detail: "lilbee is upgrading the library.",
+                    upgrade: state.upgrade,
+                });
             }
             return res(200, []);
         });
