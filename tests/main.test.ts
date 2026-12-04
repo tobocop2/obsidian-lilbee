@@ -11438,11 +11438,11 @@ describe("LilbeePlugin", () => {
             const plugin = await createPlugin({ serverMode: "external", serverUrl: "http://127.0.0.1:7433" });
             await plugin.onload();
             let tokenProvider: (() => string | null) | undefined;
-            let outcomeCallback: ((outcome: string) => void) | undefined;
+            let outcomeCallback: ((outcome: string, upgrade: unknown) => void) | undefined;
             plugin.api.setTokenProvider = vi.fn((cb: () => string | null) => {
                 tokenProvider = cb;
             });
-            plugin.api.setOutcomeCallback = vi.fn((cb: (outcome: string) => void) => {
+            plugin.api.setOutcomeCallback = vi.fn((cb: (outcome: string, upgrade: unknown) => void) => {
                 outcomeCallback = cb;
             });
             const tokenSpy = vi.spyOn(plugin as any, "readCurrentToken").mockReturnValue("tok-123");
@@ -11452,8 +11452,9 @@ describe("LilbeePlugin", () => {
 
             expect(tokenProvider!()).toBe("tok-123");
             expect(tokenSpy).toHaveBeenCalled();
-            outcomeCallback!("ok");
-            expect(outcomeSpy).toHaveBeenCalledWith("ok");
+            const upgrade = { phase: "table", tables_done: 1, tables_total: 3, elapsed_s: 1 };
+            outcomeCallback!("upgrading", upgrade);
+            expect(outcomeSpy).toHaveBeenCalledWith("upgrading", upgrade);
         });
 
         it("server-ready state reconfigures the API at the manager URL when a server manager is present", async () => {
