@@ -774,6 +774,7 @@ export const MESSAGES = {
     STATUS_UPGRADING: "lilbee: upgrading your library...",
     STATUS_UPGRADING_PROGRESS: (done: number, total: number) =>
         `lilbee: upgrading your library (${done} of ${total} tables)`,
+    STATUS_OPENING_LIBRARY: "lilbee: opening the library...",
     NOTICE_LIBRARY_UPGRADING: "lilbee is upgrading your library. Try again in a few seconds.",
     NOTICE_SERVER_UNREACHABLE: "lilbee: server unreachable",
     STATUS_STOPPED: "lilbee: stopped",

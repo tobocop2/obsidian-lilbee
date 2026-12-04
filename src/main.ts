@@ -1682,7 +1682,7 @@ export default class LilbeePlugin extends Plugin {
         this.api.setBaseUrl(baseUrl);
         this.api.setTokenProvider(() => this.readCurrentToken());
         this.api.setToken(this.readCurrentToken());
-        this.api.setOutcomeCallback((outcome) => this.handleRequestOutcome(outcome));
+        this.api.setOutcomeCallback((outcome, upgrade) => this.handleRequestOutcome(outcome, upgrade));
         void this.migratePendingPromptsOnce();
     }
 
@@ -1696,8 +1696,13 @@ export default class LilbeePlugin extends Plugin {
     }
 
     /** Update the status bar to reflect the latest API outcome. */
-    private handleRequestOutcome(outcome: RequestOutcome): void {
+    private handleRequestOutcome(outcome: RequestOutcome, upgrade: LibraryUpgrade | null = null): void {
         if (outcome === REQUEST_OUTCOME.OK) {
+            this.setStatusReady();
+            return;
+        }
+        if (outcome === REQUEST_OUTCOME.LIBRARY_OK) {
+            this.libraryUpgrade = null;
             this.setStatusReady();
             return;
         }
@@ -1707,7 +1712,7 @@ export default class LilbeePlugin extends Plugin {
             return;
         }
         if (outcome === REQUEST_OUTCOME.UPGRADING) {
-            this.paintLibraryUpgrade(this.libraryUpgrade);
+            this.paintUpgradingResponse(upgrade);
             return;
         }
         if (outcome === REQUEST_OUTCOME.SERVER_ERROR || outcome === REQUEST_OUTCOME.UNREACHABLE) {
@@ -2505,6 +2510,20 @@ export default class LilbeePlugin extends Plugin {
     private setStatusConnecting(): void {
         this.updateStatusBar(MESSAGES.STATUS_CONNECTING, DOT_STATE.PRIMARY);
         this.setStatusClass("lilbee-status-starting");
+    }
+
+    private paintUpgradingResponse(upgrade: LibraryUpgrade | null): void {
+        if (upgrade === null) {
+            this.updateStatusBar(MESSAGES.STATUS_OPENING_LIBRARY, DOT_STATE.PRIMARY);
+            this.setStatusClass("lilbee-status-starting");
+            return;
+        }
+        if (isUpgradeRunning(upgrade)) {
+            this.libraryUpgrade = upgrade;
+            this.paintLibraryUpgrade(upgrade);
+            return;
+        }
+        this.paintLibraryUpgrade(null);
     }
 
     private paintLibraryUpgrade(upgrade: LibraryUpgrade | null): void {

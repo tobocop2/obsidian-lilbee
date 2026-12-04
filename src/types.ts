@@ -104,16 +104,45 @@ export const CLAIM_TYPE = {
 } as const satisfies Record<string, ClaimType>;
 
 /** How a `fetchResult` request concluded, reported to the status bar. */
-export type RequestOutcome = "ok" | "auth_error" | "server_error" | "unreachable" | "starting" | "upgrading";
+export type RequestOutcome =
+    | "ok"
+    | "library_ok"
+    | "auth_error"
+    | "server_error"
+    | "unreachable"
+    | "starting"
+    | "upgrading";
 
 export const REQUEST_OUTCOME = {
     OK: "ok",
+    LIBRARY_OK: "library_ok",
     AUTH_ERROR: "auth_error",
     SERVER_ERROR: "server_error",
     UNREACHABLE: "unreachable",
     STARTING: "starting",
     UPGRADING: "upgrading",
 } as const satisfies Record<string, RequestOutcome>;
+
+/** Path prefixes the server answers without opening the library, so a 200 from one proves nothing about it. */
+export const NO_LIBRARY_PATHS = [
+    "/api/health",
+    "/api/warm/stream",
+    "/api/shutdown",
+    "/mcp",
+    "/api/agent-config",
+    "/api/analyze/state",
+    "/api/config",
+    "/api/engines",
+    "/api/gpus",
+    "/api/models",
+    "/api/placement",
+    "/api/presets",
+    "/api/profiles",
+    "/api/sessions",
+    "/api/wiki",
+    "/setup/crawler/status",
+    "/v1/models",
+] as const;
 
 /** Prefix of the `source` of a recalled memory (`memory:<id>`). */
 export const MEMORY_SOURCE_PREFIX = "memory:";

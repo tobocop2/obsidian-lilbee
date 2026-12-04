@@ -7,6 +7,7 @@ import {
     SessionTokenError,
     isHttpStatus,
 } from "../src/api";
+import { NO_LIBRARY_PATHS } from "../src/types";
 import type { Message, PlacementResponse, PlacementSpec } from "../src/types";
 
 const BASE_URL = "http://localhost:7433";
@@ -2689,6 +2690,29 @@ describe("setOutcomeCallback", () => {
         expect(outcomes).toContain("ok");
     });
 
+    it("fires 'library_ok' for a 200 from a route that needs the library", async () => {
+        fetchMock.mockResolvedValue({ ok: true, json: () => Promise.resolve([]) } as unknown as Response);
+        await client.listDocuments();
+        expect(outcomes).toEqual(["library_ok"]);
+    });
+
+    it("fires 'ok' for a 200 from every route that never opens the library", async () => {
+        expect(NO_LIBRARY_PATHS.length).toBeGreaterThan(0);
+        fetchMock.mockResolvedValue({ ok: true, json: () => Promise.resolve({}) } as unknown as Response);
+        for (const prefix of NO_LIBRARY_PATHS) {
+            await client.fetchWithRetry(`${BASE_URL}${prefix}`);
+            await client.fetchWithRetry(`${BASE_URL}${prefix}/sub?x=1`);
+        }
+        expect(outcomes).toHaveLength(NO_LIBRARY_PATHS.length * 2);
+        expect(new Set(outcomes)).toEqual(new Set(["ok"]));
+    });
+
+    it("fires 'library_ok' for a path that only starts like a no-library prefix", async () => {
+        fetchMock.mockResolvedValue({ ok: true, json: () => Promise.resolve({}) } as unknown as Response);
+        await client.fetchWithRetry(`${BASE_URL}/api/engines-extra`);
+        expect(outcomes).toEqual(["library_ok"]);
+    });
+
     it("fires 'auth_error' when 401 surfaces SessionTokenError", async () => {
         fetchMock.mockResolvedValue({
             ok: false,
@@ -3236,6 +3260,42 @@ describe("LibraryUpgradingError", () => {
         fetchMock.mockResolvedValue(upgradingResponse(UPGRADE_BODY));
         await client.listDocuments().catch(() => undefined);
         expect(outcomes).toEqual(["upgrading"]);
+    });
+
+    it("carries the upgrade object of the 503 body", async () => {
+        fetchMock.mockResolvedValue(upgradingResponse(UPGRADE_BODY));
+        const err = await client.listDocuments().catch((e: unknown) => e);
+        expect((err as LibraryUpgradingError).upgrade).toEqual({
+            phase: "table",
+            tables_done: 1,
+            tables_total: 4,
+            elapsed_s: 3.2,
+        });
+    });
+
+    it("carries null when the 503 body reports no upgrade", async () => {
+        fetchMock.mockResolvedValue(
+            upgradingResponse(JSON.stringify({ status_code: 503, detail: "x", upgrade: null })),
+        );
+        const err = await client.listDocuments().catch((e: unknown) => e);
+        expect((err as LibraryUpgradingError).upgrade).toBeNull();
+    });
+
+    it("carries null when the upgrade value is not an object", async () => {
+        fetchMock.mockResolvedValue(
+            upgradingResponse(JSON.stringify({ status_code: 503, detail: "x", upgrade: "table" })),
+        );
+        const err = await client.listDocuments().catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(LibraryUpgradingError);
+        expect((err as LibraryUpgradingError).upgrade).toBeNull();
+    });
+
+    it("hands the upgrade object to the outcome callback", async () => {
+        const seen: unknown[] = [];
+        client.setOutcomeCallback((_o, upgrade) => seen.push(upgrade));
+        fetchMock.mockResolvedValue(upgradingResponse(UPGRADE_BODY));
+        await client.listDocuments().catch(() => undefined);
+        expect(seen).toEqual([{ phase: "table", tables_done: 1, tables_total: 4, elapsed_s: 3.2 }]);
     });
 
     it("leaves a 503 without the upgrade body as a server error", async () => {

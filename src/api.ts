@@ -4,6 +4,7 @@ import {
     bearerHeaders,
     JSON_HEADERS,
     OCTET_STREAM_HEADERS,
+    NO_LIBRARY_PATHS,
     REQUEST_OUTCOME,
     SEARCH_CHUNK_TYPE,
     SERVER_STATUS_PREFIX,
@@ -69,6 +70,7 @@ import type {
     RememberResponse,
     ModelsResponse,
     ModelTask,
+    LibraryUpgrade,
     RequestOutcome,
     SearchChunkType,
     SourceContent,
@@ -144,26 +146,35 @@ export class RateLimitedError extends Error {
 
 /**
  * Thrown when the server answers 503 while it upgrades an older library in place.
- * Never retried: the upgrade runs for a while and `/api/health` reports its progress.
+ * Never retried: the upgrade runs for a while. Carries the progress the 503 body reports, or null while the library only opens.
  */
 export class LibraryUpgradingError extends Error {
-    constructor() {
+    readonly upgrade: LibraryUpgrade | null;
+    constructor(upgrade: LibraryUpgrade | null) {
         super("lilbee is upgrading the library");
         this.name = ERROR_NAME.LIBRARY_UPGRADING;
+        this.upgrade = upgrade;
     }
 }
 
 const HTTP_SERVER_ERROR = 500;
 const HTTP_SERVICE_UNAVAILABLE = 503;
 
-/** True when a 503 body is the object the server sends while it upgrades, which always carries `upgrade`. */
-function isUpgradeBody(text: string): boolean {
+/** The upgrade a 503 body reports (null while the library opens), or undefined when the body is not the upgrade body. */
+function parseUpgradeBody(text: string): LibraryUpgrade | null | undefined {
     try {
         const body: unknown = JSON.parse(text);
-        return typeof body === "object" && body !== null && "upgrade" in body;
+        if (typeof body !== "object" || body === null || !("upgrade" in body)) return undefined;
+        const { upgrade } = body;
+        return typeof upgrade === "object" ? (upgrade as LibraryUpgrade | null) : null;
     } catch {
-        return false;
+        return undefined;
     }
+}
+
+function isNoLibraryPath(url: string): boolean {
+    const path = new URL(url, "http://localhost").pathname;
+    return NO_LIBRARY_PATHS.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }
 
 /** True when the error carries the status line `assertOk` writes, so the server answered. */
@@ -267,7 +278,7 @@ class SseFrames {
 export class LilbeeClient {
     private token: string | null = null;
     private tokenProvider: (() => string | null) | null = null;
-    private outcomeCb: ((o: RequestOutcome) => void) | null = null;
+    private outcomeCb: ((o: RequestOutcome, upgrade: LibraryUpgrade | null) => void) | null = null;
     private capabilityCache: Map<Capability, boolean> = new Map();
 
     constructor(
@@ -286,12 +297,12 @@ export class LilbeeClient {
     }
 
     /** Subscribe to the outcome of every ``fetchWithRetry`` call. */
-    setOutcomeCallback(cb: ((o: RequestOutcome) => void) | null): void {
+    setOutcomeCallback(cb: ((o: RequestOutcome, upgrade: LibraryUpgrade | null) => void) | null): void {
         this.outcomeCb = cb;
     }
 
-    private recordOutcome(outcome: RequestOutcome): void {
-        this.outcomeCb?.(outcome);
+    private recordOutcome(outcome: RequestOutcome, upgrade: LibraryUpgrade | null = null): void {
+        this.outcomeCb?.(outcome, upgrade);
     }
 
     /** Repoint the client at a new base URL in place — lets the wizard update
@@ -345,7 +356,8 @@ export class LilbeeClient {
         }
         if (!res.ok) {
             const text = await res.text().catch(() => "");
-            if (res.status === HTTP_SERVICE_UNAVAILABLE && isUpgradeBody(text)) throw new LibraryUpgradingError();
+            const upgrade = res.status === HTTP_SERVICE_UNAVAILABLE ? parseUpgradeBody(text) : undefined;
+            if (upgrade !== undefined) throw new LibraryUpgradingError(upgrade);
             throw new Error(`${SERVER_STATUS_PREFIX} ${res.status}: ${text}`);
         }
         return res;
@@ -443,7 +455,7 @@ export class LilbeeClient {
                         throw new SessionTokenError(res.status, text);
                     }
                     const okRes = await this.assertOk(res);
-                    this.recordOutcome(REQUEST_OUTCOME.OK);
+                    this.recordOutcome(isNoLibraryPath(url) ? REQUEST_OUTCOME.OK : REQUEST_OUTCOME.LIBRARY_OK);
                     return controller ? idleBoundedBody(okRes, timeoutMs, () => controller.abort()) : okRes;
                 } finally {
                     if (timer !== undefined) window.clearTimeout(timer);
@@ -458,7 +470,7 @@ export class LilbeeClient {
                     throw err;
                 }
                 if (err instanceof LibraryUpgradingError) {
-                    this.recordOutcome(REQUEST_OUTCOME.UPGRADING);
+                    this.recordOutcome(REQUEST_OUTCOME.UPGRADING, err.upgrade);
                     throw err;
                 }
                 if (hasStatusLine(err)) {
