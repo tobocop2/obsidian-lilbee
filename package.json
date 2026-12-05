@@ -50,7 +50,7 @@
     "esbuild": "^0.28.2",
     "eslint": "^10.13.0",
     "eslint-config-prettier": "^10.1.8",
-    "eslint-plugin-obsidianmd": "^0.4.2",
+    "eslint-plugin-obsidianmd": "^0.6.0",
     "husky": "^9.1.7",
     "nano-staged": "^1.0.2",
     "obsidian": "^1.14.4",
