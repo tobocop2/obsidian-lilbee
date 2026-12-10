@@ -214,6 +214,10 @@ vi.mock("../src/server-manager", async (importOriginal) => {
 
 esbuild bundles `src/main.ts` → `main.js` (CJS, ES2022). Externals: `obsidian`, `electron`, codemirror/lezer packages, Node builtins. The output `main.js` and `manifest.json` are what gets installed into `.obsidian/plugins/lilbee/`.
 
+## Store Releases
+
+The plugin store reads `manifest.json` on `main` to find the latest version, then downloads the assets of the release with that tag. Cut every store release from `main` with `scripts/release_store.sh`. Do not tag a hotfix branch: the store does not show that release. The Store Release workflow refuses a tag that is not on `main`.
+
 ## Server Dependency
 
 The plugin needs a reachable lilbee server. In **managed mode** (default) it downloads the binary through the bundled `lilbee` npm launcher (`server-binary.ts`; the package owns host detection, build selection, verification, and the `<shared root>/bin/<release>/<asset name>` layout), spawns it (`server-manager.ts`) on a port the OS assigns, and discovers that port and the session token from the server's data dir. The package also owns the transport: inside the renderer it uses Node's own HTTP client, because GitHub's asset redirect fails CORS in the renderer's `fetch` and Obsidian's `requestUrl` buffers the whole body. In **external mode** the user runs `lilbee serve` themselves and points the plugin at its URL (default `http://127.0.0.1:7433`) plus a session token. When the server is unreachable, API calls fail gracefully with user-visible Notice messages and the status bar shows the error state.
