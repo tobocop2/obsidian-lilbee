@@ -244,6 +244,53 @@ describe("PlacementView rejected saved placement", () => {
         expect(contentEl.find("lilbee-placement-state")!.textContent).toBe("auto, manual ignored");
     });
 
+    const WAITING_ENGINE_SENTENCE = "The saved placement waits for an engine to be installed.";
+    const WAITING_MODEL_SENTENCE = "The saved placement waits for a model to be installed.";
+    const IGNORED_BANNER =
+        "A saved manual placement does not fit this hardware, so auto placement is running instead. " +
+        "The saved placement stays and applies again once the hardware fits it. " +
+        "Clear it or save a new one if you do not want it back.";
+
+    async function openWith(extra: Partial<PlacementResponse>) {
+        const body = { ...multiSpecRejected(), ...extra };
+        return openView(makePlugin(makeApi({ placement: vi.fn().mockResolvedValue(ok(body)) })));
+    }
+
+    it("a spec waiting for an engine reads as waiting, not as ignored", async () => {
+        const { contentEl } = await openWith({
+            refusal_kind: "waiting_for_engine",
+            refusal: WAITING_ENGINE_SENTENCE,
+        });
+        expect(contentEl.find("lilbee-placement-state")!.textContent).toBe("waiting for engine");
+    });
+
+    it("a spec waiting for a model reads as waiting, not as ignored", async () => {
+        const { contentEl } = await openWith({
+            refusal_kind: "waiting_for_model",
+            refusal: WAITING_MODEL_SENTENCE,
+        });
+        expect(contentEl.find("lilbee-placement-state")!.textContent).toBe("waiting for model");
+    });
+
+    it("a waiting spec banner does not claim a hardware misfit", async () => {
+        const { contentEl } = await openWith({
+            refusal_kind: "waiting_for_engine",
+            refusal: WAITING_ENGINE_SENTENCE,
+        });
+        expect(contentEl.find("lilbee-placement-spec-ignored")!.textContent).toBe(WAITING_ENGINE_SENTENCE);
+    });
+
+    it.each([
+        ["a refused spec", { refusal_kind: "refused", refusal: "The saved placement names a card that is absent." }],
+        ["an unreadable spec", { refusal_kind: "unreadable", refusal: "The saved placement cannot be read." }],
+        ["a waiting kind with no sentence", { refusal_kind: "waiting_for_engine" }],
+        ["a server that sends no kind", {}],
+    ] as [string, Partial<PlacementResponse>][])("%s keeps the ignored label and banner", async (_name, extra) => {
+        const { contentEl } = await openWith(extra);
+        expect(contentEl.find("lilbee-placement-state")!.textContent).toBe("auto, manual ignored");
+        expect(contentEl.find("lilbee-placement-spec-ignored")!.textContent).toBe(IGNORED_BANNER);
+    });
+
     it("renders no banner and a plain auto state when no saved placement was rejected", async () => {
         const { contentEl } = await openView(makePlugin(makeApi()));
         expect(contentEl.find("lilbee-placement-spec-ignored")).toBeNull();
