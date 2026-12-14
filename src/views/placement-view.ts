@@ -6,6 +6,7 @@ import {
     ERROR_NAME,
     HTTP_STATUS,
     PLACEMENT_MODE,
+    PLACEMENT_REFUSAL_KIND,
     REPLICA_ROLES,
     SERVER_MODE,
     SSE_EVENT,
@@ -14,6 +15,7 @@ import {
     type GpuStat,
     type GpuStatsPayload,
     type PlacementMode,
+    type PlacementRefusalKind,
     type PlacementResponse,
     type PlacementRoleSpec,
     type PlacementSpec,
@@ -43,6 +45,10 @@ const PREVIEW_DEBOUNCE_MS = 350;
 const STARTUP_RETRY_MS = 2000;
 const HTTP_UNPROCESSABLE = 422;
 const GB = 1_000_000_000;
+const WAITING_LABELS: Partial<Record<PlacementRefusalKind, string>> = {
+    [PLACEMENT_REFUSAL_KIND.WAITING_FOR_ENGINE]: MESSAGES.PLACEMENT_STATE_WAITING_ENGINE,
+    [PLACEMENT_REFUSAL_KIND.WAITING_FOR_MODEL]: MESSAGES.PLACEMENT_STATE_WAITING_MODEL,
+};
 
 /** A role row's editable state while a manual placement is being assembled. */
 interface RoleDraft {
@@ -213,7 +219,8 @@ export class PlacementView extends ItemView {
         this.renderHeader(this.bodyEl, data);
         this.renderNotice(this.bodyEl, data.notice ?? null);
         if (data.rejected_spec_json) {
-            this.bodyEl.createDiv({ cls: "lilbee-placement-spec-ignored", text: MESSAGES.PLACEMENT_SPEC_IGNORED });
+            const text = this.waiting(data)?.sentence ?? MESSAGES.PLACEMENT_SPEC_IGNORED;
+            this.bodyEl.createDiv({ cls: "lilbee-placement-spec-ignored", text });
         }
         if (data.gpus.length < 2) {
             this.renderSingleDevice(this.bodyEl, data);
@@ -224,13 +231,19 @@ export class PlacementView extends ItemView {
         if (this.applying) this.renderApplyingOverlay(this.bodyEl);
     }
 
+    /** The label and the server's sentence for a saved spec waiting on an engine or a model. */
+    private waiting(data: PlacementResponse): { label: string; sentence: string } | null {
+        const label = data.refusal_kind ? WAITING_LABELS[data.refusal_kind] : undefined;
+        return label && data.refusal ? { label, sentence: data.refusal } : null;
+    }
+
     private stateLabel(data: PlacementResponse): string {
         if (this.applying) return MESSAGES.PLACEMENT_STATE_APPLYING;
         if (this.mode === PLACEMENT_MODE.MANUAL) {
             return this.isEdited(data) ? MESSAGES.PLACEMENT_STATE_EDITED : MESSAGES.PLACEMENT_STATE_MANUAL;
         }
         // The plan in force is auto, but a saved spec is sitting rejected behind it.
-        if (data.rejected_spec_json) return MESSAGES.PLACEMENT_STATE_SPEC_IGNORED;
+        if (data.rejected_spec_json) return this.waiting(data)?.label ?? MESSAGES.PLACEMENT_STATE_SPEC_IGNORED;
         return MESSAGES.PLACEMENT_STATE_AUTO;
     }
 
