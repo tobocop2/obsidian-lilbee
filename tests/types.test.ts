@@ -362,6 +362,10 @@ describe("SHARED_PATH constants", () => {
 });
 
 describe("SSE_EVENT constants", () => {
+    it("SSE_EVENT.OCR_START is ocr_start", () => {
+        expect(SSE_EVENT.OCR_START).toBe("ocr_start");
+    });
+
     it("has all expected event types", () => {
         expect(SSE_EVENT.TOKEN).toBe("token");
         expect(SSE_EVENT.REASONING).toBe("reasoning");

@@ -1031,6 +1031,7 @@ export const SSE_EVENT = {
     PROGRESS: "progress",
     MESSAGE: "message",
     FILE_START: "file_start",
+    OCR_START: "ocr_start",
     EXTRACT: "extract",
     EMBED: "embed",
     FILE_DONE: "file_done",

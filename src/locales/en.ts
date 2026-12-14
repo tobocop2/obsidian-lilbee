@@ -812,6 +812,7 @@ export const MESSAGES = {
     STATUS_TASK_FILE: "file {current}/{total}",
     STATUS_TASK_SYNCING_FILE: "syncing {current}/{total}",
     STATUS_TASK_EXTRACTING: "extracting {file} p{page}/{total}",
+    STATUS_TASK_OCR: "Tesseract OCR on {file} ({total} pages in the file)",
     STATUS_TASK_EMBEDDING: "embedding chunk {chunk}/{total}",
     STATUS_TASK_BATCH: (current: number, total: number, file: string, status: string) =>
         `${status} ${current}/${total} ${file}`,

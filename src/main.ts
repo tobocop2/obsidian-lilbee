@@ -335,6 +335,13 @@ const EMPTY_SYNC: SyncDone = {
     skip_records_error: null,
 };
 
+function ocrStartDetail(data: unknown): string | null {
+    const d = (data ?? {}) as { file?: unknown; total_pages?: unknown };
+    if (typeof d.file !== "string" || !d.file) return null;
+    if (typeof d.total_pages !== "number" || !(d.total_pages > 0)) return null;
+    return MESSAGES.STATUS_TASK_OCR.replace("{file}", d.file).replace("{total}", String(d.total_pages));
+}
+
 export function parseAddDoneEvent(data: unknown): AddDone | null {
     if (!data || typeof data !== "object") return null;
     const obj = data as Record<string, unknown>;
@@ -3277,6 +3284,9 @@ export default class LilbeePlugin extends Plugin {
                             String(d.total_files),
                         ),
                     );
+                } else if (event.event === SSE_EVENT.OCR_START) {
+                    const detail = ocrStartDetail(event.data);
+                    if (detail !== null) this.taskQueue.update(taskId, progress.percent(), detail);
                 } else if (event.event === SSE_EVENT.EXTRACT) {
                     const d = event.data as { page: number; total_pages: number; file: string };
                     progress.setExtractFraction(d.page, d.total_pages);
@@ -3944,6 +3954,9 @@ export default class LilbeePlugin extends Plugin {
                             String(d.total_files),
                         ),
                     );
+                } else if (event.event === SSE_EVENT.OCR_START) {
+                    const detail = ocrStartDetail(event.data);
+                    if (detail !== null) this.taskQueue.update(taskId, progress.percent(), detail);
                 } else if (event.event === SSE_EVENT.EXTRACT) {
                     const d = event.data as { page: number; total_pages: number; file: string };
                     progress.setExtractFraction(d.page, d.total_pages);

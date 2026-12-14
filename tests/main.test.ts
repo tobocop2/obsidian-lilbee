@@ -4984,6 +4984,63 @@ describe("LilbeePlugin", () => {
             expect(batchUpdate?.[2]).toContain("1/4");
         });
 
+        it("ocr_start names the file and page count in the sync task update", async () => {
+            const plugin = await createPlugin();
+            await plugin.onload();
+            const updateSpy = vi.spyOn(plugin.taskQueue, "update");
+            async function* withOcr() {
+                yield { event: SSE_EVENT.FILE_START, data: { current_file: 1, total_files: 2 } };
+                yield { event: SSE_EVENT.OCR_START, data: { file: "scan.pdf", total_pages: 7 } };
+            }
+            plugin.api.syncStream = vi.fn().mockReturnValue(withOcr());
+
+            await plugin.triggerSync();
+
+            const details = updateSpy.mock.calls.map((call) => String(call[2] ?? ""));
+            expect(details).toContain("Tesseract OCR on scan.pdf (7 pages in the file)");
+            const fileStart = updateSpy.mock.calls[0];
+            const ocr = updateSpy.mock.calls[1];
+            expect(ocr[1]).toBe(fileStart[1]);
+        });
+
+        it("a sync stream with no ocr_start shows nothing named OCR", async () => {
+            const plugin = await createPlugin();
+            await plugin.onload();
+            const updateSpy = vi.spyOn(plugin.taskQueue, "update");
+            async function* withoutOcr() {
+                yield { event: SSE_EVENT.FILE_START, data: { current_file: 1, total_files: 1 } };
+                yield { event: SSE_EVENT.EXTRACT, data: { file: "a.pdf", page: 1, total_pages: 2 } };
+            }
+            plugin.api.syncStream = vi.fn().mockReturnValue(withoutOcr());
+
+            await plugin.triggerSync();
+
+            const details = updateSpy.mock.calls.map((call) => String(call[2] ?? ""));
+            expect(details).toHaveLength(2);
+            expect(details.some((detail) => detail.includes("OCR"))).toBe(false);
+        });
+
+        it.each([
+            ["no data", undefined],
+            ["null data", null],
+            ["no fields", {}],
+            ["zero pages", { file: "scan.pdf", total_pages: 0 }],
+            ["an empty file name", { file: "", total_pages: 3 }],
+        ])("a malformed ocr_start frame (%s) does not fail the sync task", async (_name, data) => {
+            const plugin = await createPlugin();
+            await plugin.onload();
+            const updateSpy = vi.spyOn(plugin.taskQueue, "update");
+            async function* withBadOcr() {
+                yield { event: SSE_EVENT.OCR_START, data };
+            }
+            plugin.api.syncStream = vi.fn().mockReturnValue(withBadOcr());
+
+            await plugin.triggerSync();
+
+            expect(updateSpy).not.toHaveBeenCalled();
+            expect(plugin.taskQueue.completed.at(-1)?.status).toBe("done");
+        });
+
         it("SSE_EVENT.ERROR shows notice and fails the task", async () => {
             const plugin = await createPlugin();
             await plugin.onload();
@@ -5824,6 +5881,75 @@ describe("LilbeePlugin", () => {
             await (plugin as any).addToLilbee(Object.assign(new TFile(), { path: "test.md", name: "test.md" }));
 
             expect(plugin.taskQueue.completed.length).toBeGreaterThan(0);
+        });
+
+        it("ocr_start names the file and page count in the add task update", async () => {
+            const plugin = await createPlugin();
+            await plugin.onload();
+            const updateSpy = vi.spyOn(plugin.taskQueue, "update");
+            async function* withOcr() {
+                yield { event: SSE_EVENT.FILE_START, data: { current_file: 1, total_files: 2 } };
+                yield { event: SSE_EVENT.OCR_START, data: { file: "scan.pdf", total_pages: 7 } };
+            }
+            plugin.api.addFiles = vi.fn().mockReturnValue(withOcr());
+
+            await (plugin as any).runAdd(["/v/scan.pdf"]);
+
+            const details = updateSpy.mock.calls.map((call) => String(call[2] ?? ""));
+            expect(details).toContain("Tesseract OCR on scan.pdf (7 pages in the file)");
+            expect(updateSpy.mock.calls[1][1]).toBe(updateSpy.mock.calls[0][1]);
+        });
+
+        it("ocr_start names the file and page count in the upload task update", async () => {
+            const plugin = await createPlugin();
+            await plugin.onload();
+            plugin.activeModel = "llama3";
+            const updateSpy = vi.spyOn(plugin.taskQueue, "update");
+            async function* withOcr() {
+                yield { event: SSE_EVENT.OCR_START, data: { file: "scan.pdf", total_pages: 12 } };
+            }
+            plugin.api.uploadFiles = vi.fn().mockReturnValue(withOcr());
+
+            await (plugin as any).addToLilbee(Object.assign(new TFile(), { path: "scan.pdf", name: "scan.pdf" }));
+
+            const details = updateSpy.mock.calls.map((call) => String(call[2] ?? ""));
+            expect(details).toContain("Tesseract OCR on scan.pdf (12 pages in the file)");
+        });
+
+        it("an add stream with no ocr_start shows nothing named OCR", async () => {
+            const plugin = await createPlugin();
+            await plugin.onload();
+            const updateSpy = vi.spyOn(plugin.taskQueue, "update");
+            async function* withoutOcr() {
+                yield { event: SSE_EVENT.FILE_START, data: { current_file: 1, total_files: 1 } };
+                yield { event: SSE_EVENT.EXTRACT, data: { file: "a.pdf", page: 1, total_pages: 2 } };
+            }
+            plugin.api.addFiles = vi.fn().mockReturnValue(withoutOcr());
+
+            await (plugin as any).runAdd(["/v/a.pdf"]);
+
+            const details = updateSpy.mock.calls.map((call) => String(call[2] ?? ""));
+            expect(details).toHaveLength(2);
+            expect(details.some((detail) => detail.includes("OCR"))).toBe(false);
+        });
+
+        it.each([
+            ["null data", null],
+            ["no fields", {}],
+            ["zero pages", { file: "scan.pdf", total_pages: 0 }],
+        ])("a malformed ocr_start frame (%s) does not fail the add task", async (_name, data) => {
+            const plugin = await createPlugin();
+            await plugin.onload();
+            const updateSpy = vi.spyOn(plugin.taskQueue, "update");
+            async function* withBadOcr() {
+                yield { event: SSE_EVENT.OCR_START, data };
+            }
+            plugin.api.addFiles = vi.fn().mockReturnValue(withBadOcr());
+
+            await (plugin as any).runAdd(["/v/scan.pdf"]);
+
+            expect(updateSpy).not.toHaveBeenCalled();
+            expect(plugin.taskQueue.completed.at(-1)?.status).toBe("done");
         });
 
         it("handles BATCH_PROGRESS events on add and surfaces the file status", async () => {
