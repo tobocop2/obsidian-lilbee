@@ -8,6 +8,19 @@
   // can activate a tab without synthesizing clicks.
   var tabSelects = new Map();
 
+  /** Each demo video loads only when its tab is selected, and only the
+      selected tab's video plays. */
+  function playOnlyIfActive(pane, active) {
+    var video = pane.querySelector('video');
+    if (!video) return;
+    if (!active) {
+      video.pause();
+      return;
+    }
+    var playing = video.play();
+    if (playing) playing.catch(function () { /* autoplay blocked: controls stay */ });
+  }
+
   /** Wire every [role="tablist"] on the page (the tutorial reel, anything else
       with the same ARIA shape). Click selection plus left/right arrow-key
       navigation. */
@@ -22,11 +35,17 @@
           candidate.setAttribute('aria-selected', active ? 'true' : 'false');
           candidate.tabIndex = active ? 0 : -1;
           var pane = document.getElementById(candidate.getAttribute('aria-controls'));
-          if (pane) pane.hidden = !active;
+          if (!pane) return;
+          pane.hidden = !active;
+          playOnlyIfActive(pane, active);
         });
       }
 
       tabs.forEach(function (tab) { tabSelects.set(tab, select); });
+      var initial = tabs.filter(function (tab) {
+        return tab.getAttribute('aria-selected') === 'true';
+      })[0];
+      if (initial) select(initial);
 
       tablist.addEventListener('click', function (event) {
         var tab = event.target.closest('[role="tab"]');

@@ -100,10 +100,19 @@ for (const g of groups) {
     sec.innerHTML =
       '<h3><a href="#' + d.id + '">' + d.title + "</a></h3>" +
       "<p>" + d.desc + "</p>" +
-      '<div class="tutorial-clip"><video src="' + GH + d.name + '.webm" controls loop muted autoplay playsinline preload="metadata"></video></div>';
+      '<div class="tutorial-clip"><video src="' + GH + d.name + '.mp4" controls loop muted playsinline preload="none"></video></div>';
     list.appendChild(sec);
   }
 }
+
+// A demo loads and plays only while it is on screen.
+const onScreen = new IntersectionObserver(function (entries) {
+  for (const entry of entries) {
+    if (entry.isIntersecting) entry.target.play().catch(function () {});
+    else entry.target.pause();
+  }
+}, { threshold: 0.25 });
+for (const video of list.querySelectorAll("video")) onScreen.observe(video);
 
 // Every section on this page is built by the loop above, which runs after the
 // browser has already resolved the URL's hash. So arriving at /tutorial/#wiki
