@@ -1,4 +1,4 @@
-.PHONY: demo demo-prep demo-gifs demo-publish
+.PHONY: demo demo-prep demo-gifs demo-mp4 demo-publish
 
 # Demo generation lives here, off main. scripts/demo.sh on main is a
 # thin wrapper that worktrees gh-pages and delegates to these targets.
@@ -9,10 +9,15 @@ TAPES := tour chat add lilbee_on_lilbee crawl catalog settings command_palette m
 
 # GIF width (px). The webms are recorded at retina 3456×2158; the GIFs only
 # ever render at README / marketing-card width, so 720 keeps them sharp there
-# while cutting file size hard. The webms stay full resolution for the reel.
+# while cutting file size hard. The webms stay full resolution as the masters.
 GIF_WIDTH := 800
 GIF_FPS := 30
 GIF_COLORS := 256
+
+# The site plays half-retina H.264: a 3456×2158 VP9 stream costs the page
+# its frame rate.
+MP4_WIDTH := 1728
+MP4_CRF := 24
 
 demo-prep:  ## Install harness deps; verify ffmpeg + pyautogui + gifsicle
 	@test -d demos-src/node_modules || ( cd demos-src && npm install )
@@ -20,7 +25,19 @@ demo-prep:  ## Install harness deps; verify ffmpeg + pyautogui + gifsicle
 	@command -v gifsicle >/dev/null || ( echo "gifsicle required (brew install gifsicle)" >&2; exit 1 )
 	@python3 -c "import pyautogui" 2>/dev/null || ( echo "pyautogui required (pip3 install pyautogui)" >&2; exit 1 )
 
-demo: demo-gifs  ## Record every tape into demos/ (webm + gif)
+demo: demo-gifs demo-mp4  ## Record every tape into demos/ (webm + gif + mp4)
+
+# Encode each webm in demos/ to the mp4 the site plays, when it is newer.
+demo-mp4:
+	@for webm in demos/*.webm; do \
+		mp4="$${webm%.webm}.mp4"; \
+		[ "$$mp4" -nt "$$webm" ] && continue; \
+		echo "==> encoding $$mp4"; \
+		ffmpeg -v error -y -i "$$webm" -vf "scale=$(MP4_WIDTH):-2:flags=lanczos" \
+			-c:v libx264 -preset slow -crf $(MP4_CRF) -pix_fmt yuv420p \
+			-movflags +faststart -an -f mp4 "$$mp4.part" || exit 1; \
+		mv "$$mp4.part" "$$mp4"; \
+	done
 
 # Internal: record webms. Run by `make demo` via the demo-gifs dependency.
 demo-record:
