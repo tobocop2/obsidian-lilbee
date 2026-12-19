@@ -1343,6 +1343,8 @@ export const MESSAGES = {
     PLACEMENT_STATE_EDITED: "edited",
     PLACEMENT_STATE_APPLYING: "applying…",
     PLACEMENT_STATE_SPEC_IGNORED: "auto, manual ignored",
+    PLACEMENT_STATE_WAITING_ENGINE: "waiting for engine",
+    PLACEMENT_STATE_WAITING_MODEL: "waiting for model",
     PLACEMENT_SPEC_IGNORED:
         "A saved manual placement does not fit this hardware, so auto placement is running instead. " +
         "The saved placement stays and applies again once the hardware fits it. " +

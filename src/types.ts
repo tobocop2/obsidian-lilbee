@@ -1810,6 +1810,16 @@ export interface RolePlacement {
     vram_bytes?: number | null;
 }
 
+/** Why a saved placement is not in force. Mirrors the server's PlacementRefusal. */
+export type PlacementRefusalKind = "waiting_for_engine" | "waiting_for_model" | "unreadable" | "refused";
+
+export const PLACEMENT_REFUSAL_KIND = {
+    WAITING_FOR_ENGINE: "waiting_for_engine",
+    WAITING_FOR_MODEL: "waiting_for_model",
+    UNREADABLE: "unreadable",
+    REFUSED: "refused",
+} as const satisfies Record<string, PlacementRefusalKind>;
+
 /** `GET /api/placement`, `POST /api/placement/preview`, and the apply response. */
 export interface PlacementResponse {
     gpus: GpuInfo[];
@@ -1822,6 +1832,10 @@ export interface PlacementResponse {
     spec_json: string | null;
     /** A saved manual spec this hardware no longer satisfies; it reapplies once it fits. */
     rejected_spec_json: string | null;
+    /** The server's sentence for why the saved placement is not in force; absent on older servers. */
+    refusal?: string | null;
+    /** Why the saved placement is not in force; absent on older servers. */
+    refusal_kind?: PlacementRefusalKind | null;
     /** Host-level fix instruction, present only when GPU monitoring is degraded. */
     notice?: GpuNotice;
 }
